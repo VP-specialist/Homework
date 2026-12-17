@@ -1,0 +1,52 @@
+body {
+    max-width: 900px;
+    margin: 35px auto;
+    padding: 0 18px;
+    font-family: Arial, sans-serif;
+    line-height: 1.5;
+}
+
+nav {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+form.inline {
+    display: inline;
+}
+
+input,
+select,
+button {
+    padding: 7px;
+    margin: 3px 0;
+}
+
+.filters {
+    padding: 14px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    margin: 18px 0;
+}
+
+.flash {
+    padding: 9px 12px;
+    margin: 12px 0;
+    background: #eef4ff;
+    border-radius: 6px;
+}
+
+.error {
+    color: #a40000;
+}
+
+.game {
+    padding: 10px 0;
+}
+
+label {
+    display: inline-block;
+    margin-top: 5px;
+}

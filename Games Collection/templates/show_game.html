@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ game.name }}{% endblock %}
+{% block content %}
+<h2>{{ game.name }}</h2>
+<p>Цена покупки: {{ game.purchase_price }}</p>
+<p>Моя оценка: {{ game.rating }}/10</p>
+<p>Категория: {{ game.category_name or 'Без категории' }}</p>
+<p>Избранное: {{ 'Да' if game.favorite else 'Нет' }}</p>
+<p><a href="{{ url_for('games.edit_game', game_id=game.id) }}">Редактировать</a></p>
+<form method="post" action="{{ url_for('games.delete_game', game_id=game.id) }}" onsubmit="return confirm('Удалить эту игру?');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Удалить</button>
+</form>
+{% endblock %}

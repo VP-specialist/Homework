@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ heading }}</h2>
+{% for error in errors|default([]) %}<p class="error">{{ error }}</p>{% endfor %}
+<form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p><label for="name">Название</label><br><input id="name" type="text" name="name" maxlength="100" required value="{{ name|default('') }}"></p>
+    <p><label for="purchase_price">Цена покупки</label><br><input id="purchase_price" type="number" name="purchase_price" min="0" required value="{{ purchase_price|default('') }}"></p>
+    <p><label for="rating">Оценка (1–10)</label><br><input id="rating" type="number" name="rating" min="1" max="10" required value="{{ rating|default('') }}"></p>
+    <p><label for="category_id">Категория</label><br><select id="category_id" name="category_id" required>
+        <option value="">Выберите категорию</option>
+        {% for category in categories %}<option value="{{ category.id }}" {% if category_id|string == category.id|string %}selected{% endif %}>{{ category.name }}</option>{% endfor %}
+    </select></p>
+    <p><label><input type="checkbox" name="favorite" {% if favorite %}checked{% endif %}> Избранное</label></p>
+    <button type="submit">Сохранить</button>
+</form>
+{% endblock %}

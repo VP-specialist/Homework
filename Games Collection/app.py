@@ -1,212 +1,97 @@
+"""Фабрика приложения и общая конфигурация Flask."""
+
+import logging
 import os
-import sqlite3
+from functools import partial
+from pathlib import Path
+from secrets import token_urlsafe
 
-from flask import Flask, g, redirect, render_template, request, url_for
+import click
+from flask import Flask, render_template
+from flask.logging import default_handler
+from werkzeug.exceptions import HTTPException, default_exceptions
 
-app = Flask(__name__)
-
-DATABASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "games.db")
-
-SAVE_ERROR = "Не удалось сохранить данные в базе. Попробуйте ещё раз"
-
-
-def get_db():
-    if "db" not in g:
-        g.db = sqlite3.connect(DATABASE)
-        g.db.row_factory = sqlite3.Row
-    return g.db
+from database import close_db, init_db
+from database.seed import seed_db
+from endpoints import register_endpoints
+from endpoints.auth import csrf_token, get_user
+from services.errors import NotFoundError, PermissionDeniedError, ValidationError
 
 
-@app.teardown_appcontext
-def close_db(exception=None):
-    db = g.pop("db", None)
-    if db is not None:
-        db.close()
-
-
-def init_db():
-    is_new = not os.path.exists(DATABASE)
-
-    db = sqlite3.connect(DATABASE)
-    try:
-        db.execute(
-            """
-            CREATE TABLE IF NOT EXISTS games (
-                id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                name           TEXT    NOT NULL CHECK (length(trim(name)) > 0),
-                purchase_price INTEGER NOT NULL CHECK (purchase_price >= 0),
-                rating         INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 10),
-                favorite       INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1))
-            )
-            """
-        )
-        if is_new:
-            db.executemany(
-                "INSERT INTO games (name, purchase_price, rating, favorite) "
-                "VALUES (?, ?, ?, ?)",
-                [
-                    ("Civilization 6", 700, 7, 0),
-                    ("EU4", 250, 9, 1),
-                ],
-            )
-        db.commit()
-    finally:
-        db.close()
-
-
-def get_game_or_none(game_id):
-    return get_db().execute(
-        "SELECT * FROM games WHERE id = ?", (game_id,)
-    ).fetchone()
-
-
-def validate_game_form(form):
-    name = form.get("name", "").strip()
-    purchase_price_raw = form.get("purchase_price", "").strip()
-    rating_raw = form.get("rating", "").strip()
-    favorite = "favorite" in form
-
-    errors = []
-
-    if not name:
-        errors.append("Нужно непустое имя")
-
-    purchase_price = None
-    if not purchase_price_raw:
-        errors.append("Нужна непустая цена покупки")
-    else:
-        try:
-            purchase_price = int(purchase_price_raw)
-            if purchase_price < 0:
-                errors.append("Цена не может быть отрицательной")
-        except ValueError:
-            errors.append("Цена должна быть целым числом")
-
-    rating = None
-    if not rating_raw:
-        errors.append("Нужна непустая оценка от 1 до 10")
-    else:
-        try:
-            rating = int(rating_raw)
-            if rating < 1 or rating > 10:
-                errors.append("Оценка должна быть от 1 до 10")
-        except ValueError:
-            errors.append("Оценка должна быть целым числом")
-
-    raw = {
-        "name": name,
-        "purchase_price": purchase_price_raw,
-        "rating": rating_raw,
-        "favorite": favorite,
-    }
-    clean = {
-        "name": name,
-        "purchase_price": purchase_price,
-        "rating": rating,
-        "favorite": int(favorite),
-    }
-    return errors, raw, clean
-
-
-@app.route("/")
-def index():
-    games = get_db().execute("SELECT * FROM games ORDER BY id").fetchall()
-    return render_template("index.html", games=games)
-
-
-@app.route("/games/<int:game_id>")
-def show_game(game_id):
-    game = get_game_or_none(game_id)
-
-    if game is None:
-        return not_found()
-
-    return render_template("show_game.html", game=game)
-
-
-@app.route("/games/add", methods=["GET", "POST"])
-def add_game():
-    if request.method == "POST":
-        errors, raw, clean = validate_game_form(request.form)
-
-        if errors:
-            return render_template("add_game.html", errors=errors, **raw)
-
-        db = get_db()
-        try:
-            db.execute(
-                "INSERT INTO games (name, purchase_price, rating, favorite) "
-                "VALUES (?, ?, ?, ?)",
-                (clean["name"], clean["purchase_price"],
-                 clean["rating"], clean["favorite"]),
-            )
-            db.commit()
-        except sqlite3.Error:
-            db.rollback()
-            return render_template("add_game.html", errors=[SAVE_ERROR],
-                                   **raw), 500
-
-        return redirect(url_for("index"))
-
-    return render_template("add_game.html")
-
-
-@app.route("/games/<int:game_id>/edit", methods=["GET", "POST"])
-def edit_game(game_id):
-    game = get_game_or_none(game_id)
-
-    if game is None:
-        return not_found()
-
-    if request.method == "POST":
-        errors, raw, clean = validate_game_form(request.form)
-
-        if errors:
-            return render_template("edit_game.html", game=game,
-                                   errors=errors, **raw)
-
-        db = get_db()
-        try:
-            cur = db.execute(
-                "UPDATE games SET name = ?, purchase_price = ?, "
-                "rating = ?, favorite = ? WHERE id = ?",
-                (clean["name"], clean["purchase_price"],
-                 clean["rating"], clean["favorite"], game_id),
-            )
-            db.commit()
-        except sqlite3.Error:
-            db.rollback()
-            return render_template("edit_game.html", game=game,
-                                   errors=[SAVE_ERROR], **raw), 500
-
-        if cur.rowcount == 0:
-            return not_found()
-
-        return redirect(url_for("show_game", game_id=game_id))
-
-    return render_template(
-        "edit_game.html",
-        game=game,
-        name=game["name"],
-        purchase_price=game["purchase_price"],
-        rating=game["rating"],
-        favorite=bool(game["favorite"]),
+def create_app(test_config=None):
+    app = Flask(__name__)
+    app.config.from_mapping(
+        DATABASE=Path(app.instance_path) / "games.sqlite3",
+        SECRET_KEY=os.environ.get("GAMES_SECRET_KEY") or token_urlsafe(32),
+        TESTING=False,
+        LOG_FILE=Path(app.instance_path) / "games.log",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
     )
+    if test_config is not None:
+        app.config.update(test_config)
 
+    for key in ("DATABASE", "LOG_FILE"):
+        app.config[key] = Path(app.config[key]).resolve()
+    app.config["DATABASE"].parent.mkdir(parents=True, exist_ok=True)
+    app.config["LOG_FILE"].parent.mkdir(parents=True, exist_ok=True)
 
-@app.route("/games/<int:game_id>/delete", methods=["POST"])
-def delete_game(game_id):
-    db = get_db()
-    cur = db.execute("DELETE FROM games WHERE id = ?", (game_id,))
-    db.commit()
+    app.logger = logging.Logger("games_collection", level=logging.INFO)
+    app.logger.addHandler(default_handler)
+    handler = logging.FileHandler(app.config["LOG_FILE"], encoding="utf-8", delay=True)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    app.logger.addHandler(handler)
 
-    if cur.rowcount == 0:
-        return not_found()
+    app.teardown_appcontext(close_db)
+    register_endpoints(app)
 
-    return redirect(url_for("index"))
+    @app.cli.command("init-db")
+    def init_db_command():
+        init_db()
+        click.echo("Схема базы данных готова.")
 
+    @app.cli.command("seed-db")
+    def seed_db_command():
+        init_db()
+        seed_db()
+        click.echo("Демонстрационные записи добавлены.")
 
-init_db()
+    @app.context_processor
+    def inject_context():
+        return {"current_user": get_user(), "csrf_token": csrf_token}
+
+    @app.after_request
+    def set_headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.errorhandler(HTTPException)
+    def handle_http_error(error):
+        messages = {
+            403: "Доступ к этой странице запрещён.",
+            404: "Запрошенная страница или запись не найдена.",
+            405: "Для этого маршрута выбран неподходящий HTTP-метод.",
+            500: "Внутренняя ошибка приложения.",
+        }
+        message = error.description if error.code == 400 else messages.get(error.code, error.name)
+        response = error.get_response()
+        response.set_data(render_template("error.html", code=error.code, message=message))
+        response.mimetype = "text/html"
+        return response
+
+    def handle_service_error(error, status):
+        return handle_http_error(default_exceptions[status](description=str(error)))
+
+    app.register_error_handler(ValidationError, partial(handle_service_error, status=400))
+    app.register_error_handler(PermissionDeniedError, partial(handle_service_error, status=403))
+    app.register_error_handler(NotFoundError, partial(handle_service_error, status=404))
+
+    return app
+
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    application = create_app()
+    with application.app_context():
+        init_db()
+    application.run(debug=os.environ.get("FLASK_DEBUG") == "1")

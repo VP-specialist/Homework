@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Моя коллекция игр{% endblock %}
+{% block content %}
+<h2>Моя коллекция игр</h2>
+<form class="filters" method="get" action="{{ url_for('games.index') }}">
+    <p><label for="q">Поиск по названию:</label><br><input id="q" type="search" name="q" value="{{ search }}" placeholder="Например, Civilization"></p>
+    <p><label for="sort">Сортировка:</label><br>
+        <select id="sort" name="sort">
+            <option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>По дате: сначала старые</option>
+            <option value="newest" {% if sort == 'newest' %}selected{% endif %}>По дате: сначала новые</option>
+            <option value="name_asc" {% if sort == 'name_asc' %}selected{% endif %}>По названию</option>
+            <option value="price_asc" {% if sort == 'price_asc' %}selected{% endif %}>Цена: по возрастанию</option>
+            <option value="price_desc" {% if sort == 'price_desc' %}selected{% endif %}>Цена: по убыванию</option>
+            <option value="rating_desc" {% if sort == 'rating_desc' %}selected{% endif %}>Рейтинг: сначала высокий</option>
+            <option value="rating_asc" {% if sort == 'rating_asc' %}selected{% endif %}>Рейтинг: сначала низкий</option>
+        </select>
+    </p>
+    <p><label for="category">Категория:</label><br>
+        <select id="category" name="category"><option value="">Все категории</option>
+            {% for category in categories %}<option value="{{ category.id }}" {% if category_id|string == category.id|string %}selected{% endif %}>{{ category.name }}</option>{% endfor %}
+        </select>
+    </p>
+    <p><label for="favorite">Избранное:</label><br>
+        <select id="favorite" name="favorite"><option value="">Все</option><option value="1" {% if favorite == '1' %}selected{% endif %}>Только избранные</option><option value="0" {% if favorite == '0' %}selected{% endif %}>Не избранные</option></select>
+    </p>
+    <p>Цена покупки:<br>
+        <input type="number" min="0" name="min_price" value="{{ min_price }}" placeholder="От">
+        <input type="number" min="0" name="max_price" value="{{ max_price }}" placeholder="До">
+    </p>
+    <button type="submit">Применить</button> <a href="{{ url_for('games.index') }}">Сбросить</a>
+</form>
+{% if games %}
+    <p>Найдено игр: {{ games|length }}</p>
+    {% for game in games %}
+        <div class="game">
+            <a href="{{ url_for('games.show_game', game_id=game.id) }}"><strong>{{ game.name }}</strong></a><br>
+            Цена: {{ game.purchase_price }} · Оценка: {{ game.rating }}/10 · Категория: {{ game.category_name or 'Без категории' }} · Избранное: {{ 'Да' if game.favorite else 'Нет' }}
+        </div><hr>
+    {% endfor %}
+{% else %}
+    <p>Ничего не найдено. Измените поисковый запрос или параметры фильтрации.</p>
+{% endif %}
+{% endblock %}

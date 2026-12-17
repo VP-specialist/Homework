@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Регистрация{% endblock %}
+{% block content %}
+<h2>Регистрация</h2>
+{% for error in errors|default([]) %}<p class="error">{{ error }}</p>{% endfor %}
+<form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p><label>Имя пользователя<br><input name="username" required minlength="3" maxlength="30" value="{{ username|default('') }}" autocomplete="username"></label></p>
+    <p><label>Пароль (не менее 8 символов)<br><input type="password" name="password" required minlength="8" autocomplete="new-password"></label></p>
+    <button type="submit">Создать аккаунт</button>
+</form>
+{% endblock %}

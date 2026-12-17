@@ -1,0 +1,9 @@
+.venv/
+.idea/
+.flask_session/
+__pycache__/
+*.pyc
+.pytest_cache/
+instance/
+*.sqlite3
+*.db
